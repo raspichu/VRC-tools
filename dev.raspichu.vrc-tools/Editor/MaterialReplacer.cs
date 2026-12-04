@@ -7,7 +7,7 @@ namespace raspichu.vrc_tools.editor
 {
     public class MaterialReplacerWindow : EditorWindow
     {
-        private List<GameObject> targetObjects = new List<GameObject>();
+        private List<GameObject> targetObjects = new List<GameObject> { null };
 
         // Tracks all usages of each material
         private Dictionary<Material, List<MaterialUsage>> materialUsages =
@@ -68,6 +68,9 @@ namespace raspichu.vrc_tools.editor
 
         private void FindMaterials()
         {
+            if (targetObjects.Count == 0)
+                targetObjects.Add(null);
+
             materialUsages.Clear();
             materialMap.Clear();
 
@@ -125,6 +128,12 @@ namespace raspichu.vrc_tools.editor
             Event evt = Event.current;
 
             EnsureStyles();
+
+            EditorGUILayout.HelpBox(
+                "Add an avatar or GameObject to Targets to list materials on its skinned meshes, "
+                    + "including children. Assign a material in Replace to update every matching slot immediately.",
+                MessageType.Info
+            );
 
             Rect dropArea = EditorGUILayout.GetControlRect(false, 20, GUILayout.ExpandWidth(true));
             GUI.Label(dropArea, "Targets <size=10>(drag and drop)</size>", headerStyle);
@@ -207,9 +216,11 @@ namespace raspichu.vrc_tools.editor
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
 
+            bool stackMaterialFields = position.width < 480;
             foreach (var originalMat in materialUsages.Keys.ToList())
             {
-                EditorGUILayout.BeginHorizontal("box");
+                EditorGUILayout.BeginVertical("box");
+                EditorGUILayout.BeginHorizontal();
 
                 // Original Material (disabled)
                 EditorGUILayout.LabelField("Original", GUILayout.Width(60));
@@ -218,11 +229,19 @@ namespace raspichu.vrc_tools.editor
                     originalMat,
                     typeof(Material),
                     false,
-                    GUILayout.Width(180)
+                    stackMaterialFields ? GUILayout.ExpandWidth(true) : GUILayout.Width(180)
                 );
                 EditorGUI.EndDisabledGroup();
 
-                EditorGUILayout.Space(10);
+                if (stackMaterialFields)
+                {
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.BeginHorizontal();
+                }
+                else
+                {
+                    EditorGUILayout.Space(10);
+                }
 
                 // Replacement Material
                 EditorGUILayout.LabelField("Replace", GUILayout.Width(60));
@@ -241,6 +260,7 @@ namespace raspichu.vrc_tools.editor
                 }
 
                 EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
                 EditorGUILayout.Space(2);
             }
 
