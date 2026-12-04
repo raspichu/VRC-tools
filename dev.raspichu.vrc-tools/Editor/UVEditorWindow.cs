@@ -425,7 +425,7 @@ namespace raspichu.vrc_tools.editor
                 return;
 
             EditorGUILayout.LabelField(
-                "G to move   R to rotate   S to scale   L to select island",
+                "G to move   R to rotate   S to scale   L to select island   A to select all",
                 EditorStyles.centeredGreyMiniLabel
             );
 
@@ -454,7 +454,7 @@ namespace raspichu.vrc_tools.editor
             if (mainTexture != null)
                 GUI.DrawTexture(imageRect, mainTexture, ScaleMode.StretchToFill);
 
-            HandlePointInteraction(imageRect);
+            HandlePointInteraction(imageRect, localRect);
 
             if (Event.current.type != EventType.Repaint)
             {
@@ -575,8 +575,10 @@ namespace raspichu.vrc_tools.editor
 
         // Selecting/dragging UV points, or box-selecting a group of them. When pick mode is on,
         // clicks instead drop the red marker dot (mirrors UV Mesh Inspector's picker) - the two
-        // never run on the same click.
-        private void HandlePointInteraction(Rect imageRect)
+        // never run on the same click. panelRect is the full preview area (local coords), which
+        // can be bigger than imageRect (the texture itself) when zoomed out or panned - box-select
+        // is allowed to start from that black margin too, not just over the texture.
+        private void HandlePointInteraction(Rect imageRect, Rect panelRect)
         {
             Event e = Event.current;
 
@@ -595,8 +597,22 @@ namespace raspichu.vrc_tools.editor
             if (submeshVertexIndices == null || submeshVertexIndices.Count == 0 || workingUV == null)
                 return;
 
-            if (!isDraggingPoints && !isBoxSelecting && !imageRect.Contains(e.mousePosition))
+            if (!isDraggingPoints && !isBoxSelecting && !panelRect.Contains(e.mousePosition))
                 return;
+
+            if (
+                e.type == EventType.KeyDown
+                && e.keyCode == KeyCode.A
+                && !isDraggingPoints
+                && !isBoxSelecting
+            )
+            {
+                selectedVerts.Clear();
+                selectedVerts.UnionWith(submeshVertexIndices);
+                e.Use();
+                Repaint();
+                return;
+            }
 
             if (
                 e.type == EventType.KeyDown
