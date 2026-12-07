@@ -12,8 +12,21 @@ namespace raspichu.vrc_tools.editor
         private static List<string> accumulatedAssets = new List<string>();
         private static bool isImportingPackage = false;
         private static HashSet<string> preImportFolders = new HashSet<string>();
-        private static Queue<(string name, string[] rootItems)> importQueue =
-            new Queue<(string, string[])>();
+        private static Queue<(
+            string name,
+            string[] rootItems,
+            string boothUrl,
+            string category,
+            string customFolder
+        )> importQueue = new Queue<(string, string[], string, string, string)>();
+
+        public const string PendingBoothUrlSessionKey = "Pichu_PackageSorter_PendingBoothUrl";
+        public const string PendingCategorySessionKey = "Pichu_PackageSorter_PendingCategory";
+        public const string PendingCustomFolderSessionKey = "Pichu_PackageSorter_PendingCustomFolder";
+        public const string PendingPackageNameSessionKey = "Pichu_PackageSorter_PendingPackageName";
+        public const string PackageBoothUrlSessionKeyPrefix = "Pichu_PackageSorter_BoothUrl_";
+        public const string PackageCategorySessionKeyPrefix = "Pichu_PackageSorter_Category_";
+        public const string PackageCustomFolderSessionKeyPrefix = "Pichu_PackageSorter_CustomFolder_";
 
         // Sequential batch state. ProcessNextBatch fires each import one at a time;
         // importPackageCompleted drives the next one, preventing shared-state interleaving.
@@ -28,6 +41,450 @@ namespace raspichu.vrc_tools.editor
         {
             AssetDatabase.importPackageStarted += OnPackageImportStarted;
             AssetDatabase.importPackageCompleted += OnPackageImported;
+            AssetDatabase.importPackageCancelled += OnPackageImportCancelled;
+            AssetDatabase.importPackageFailed += OnPackageImportFailed;
+        }
+
+        /// <summary>
+        /// Registers an optional Booth URL for an upcoming AssetDatabase.ImportPackage call.
+        /// When packageNameOrPath is provided (full path, file name, or package name), the URL is
+        /// scoped to that package; otherwise it applies to the very next non-batch import.
+        /// Automatically cleared on completion, cancellation, failure, or consumption in SetPackage.
+        /// </summary>
+        public static void SetPendingPackageBoothUrl(string boothUrl, string packageNameOrPath = null)
+        {
+            if (string.IsNullOrWhiteSpace(boothUrl))
+            {
+                ClearPendingPackageBoothUrl(packageNameOrPath);
+                return;
+            }
+
+            string trimmedUrl = boothUrl.Trim();
+            string normalized = NormalizePackageName(packageNameOrPath);
+
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                ClearPrefixedKeys(PackageBoothUrlSessionKeyPrefix, normalized);
+                SessionState.SetString(PackageBoothUrlSessionKeyPrefix + normalized, trimmedUrl);
+            }
+            else
+            {
+                SessionState.SetString(PendingBoothUrlSessionKey, trimmedUrl);
+                SessionState.EraseString(PendingPackageNameSessionKey);
+            }
+        }
+
+        /// <summary>
+        /// Clears any pending Booth URL registered for packageNameOrPath, or the generic next-import
+        /// entry when packageNameOrPath is null or empty.
+        /// </summary>
+        public static void ClearPendingPackageBoothUrl(string packageNameOrPath = null)
+        {
+            string normalized = NormalizePackageName(packageNameOrPath);
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                ClearPrefixedKeys(PackageBoothUrlSessionKeyPrefix, normalized);
+
+                if (IsPendingPackageMatch(normalized))
+                {
+                    SessionState.EraseString(PendingBoothUrlSessionKey);
+                    ErasePendingPackageNameIfNoGenericPending();
+                }
+            }
+            else
+            {
+                SessionState.EraseString(PendingBoothUrlSessionKey);
+                ErasePendingPackageNameIfNoGenericPending();
+            }
+        }
+
+        /// <summary>
+        /// Registers an optional destination category (e.g. "Clothes", "Models", "Shaders",
+        /// "Scripts", "Hair", "Other", "Custom", or a custom folder name) for an upcoming
+        /// AssetDatabase.ImportPackage call. When packageNameOrPath is provided, the category is
+        /// scoped to that package; otherwise it applies to the very next non-batch import.
+        /// Automatically cleared on completion, cancellation, failure, or consumption in SetPackage.
+        /// </summary>
+        public static void SetPendingPackageCategory(
+            string category,
+            string packageNameOrPath = null,
+            string customFolder = null
+        )
+        {
+            var (resolvedCategory, resolvedCustomFolder) = ResolveCategoryAndCustomFolder(
+                category,
+                customFolder
+            );
+            if (string.IsNullOrEmpty(resolvedCategory))
+            {
+                ClearPendingPackageCategory(packageNameOrPath);
+                return;
+            }
+
+            string normalized = NormalizePackageName(packageNameOrPath);
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                ClearPrefixedKeys(PackageCategorySessionKeyPrefix, normalized);
+                ClearPrefixedKeys(PackageCustomFolderSessionKeyPrefix, normalized);
+                SessionState.SetString(PackageCategorySessionKeyPrefix + normalized, resolvedCategory);
+                if (!string.IsNullOrEmpty(resolvedCustomFolder))
+                    SessionState.SetString(
+                        PackageCustomFolderSessionKeyPrefix + normalized,
+                        resolvedCustomFolder
+                    );
+            }
+            else
+            {
+                SessionState.SetString(PendingCategorySessionKey, resolvedCategory);
+                if (!string.IsNullOrEmpty(resolvedCustomFolder))
+                    SessionState.SetString(PendingCustomFolderSessionKey, resolvedCustomFolder);
+                else
+                    SessionState.EraseString(PendingCustomFolderSessionKey);
+                SessionState.EraseString(PendingPackageNameSessionKey);
+            }
+        }
+
+        /// <summary>
+        /// Clears any pending destination category and custom folder registered for
+        /// packageNameOrPath, or the generic next-import entries when packageNameOrPath is null or empty.
+        /// </summary>
+        public static void ClearPendingPackageCategory(string packageNameOrPath = null)
+        {
+            string normalized = NormalizePackageName(packageNameOrPath);
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                ClearPrefixedKeys(PackageCategorySessionKeyPrefix, normalized);
+                ClearPrefixedKeys(PackageCustomFolderSessionKeyPrefix, normalized);
+
+                if (IsPendingPackageMatch(normalized))
+                {
+                    SessionState.EraseString(PendingCategorySessionKey);
+                    SessionState.EraseString(PendingCustomFolderSessionKey);
+                    ErasePendingPackageNameIfNoGenericPending();
+                }
+            }
+            else
+            {
+                SessionState.EraseString(PendingCategorySessionKey);
+                SessionState.EraseString(PendingCustomFolderSessionKey);
+                ErasePendingPackageNameIfNoGenericPending();
+            }
+        }
+
+        /// <summary>
+        /// Convenience helper to register any non-null external metadata parameters (Booth URL,
+        /// destination category, and/or custom folder) for an upcoming AssetDatabase.ImportPackage call.
+        /// </summary>
+        public static void SetPendingPackageMetadata(
+            string boothUrl = null,
+            string category = null,
+            string packageNameOrPath = null,
+            string customFolder = null
+        )
+        {
+            if (boothUrl != null)
+                SetPendingPackageBoothUrl(boothUrl, packageNameOrPath);
+
+            if (category != null || customFolder != null)
+                SetPendingPackageCategory(category, packageNameOrPath, customFolder);
+        }
+
+        /// <summary>
+        /// Clears all pending external metadata (Booth URL, category, and custom folder) for
+        /// packageNameOrPath, or the generic next-import entries when packageNameOrPath is null or empty.
+        /// </summary>
+        public static void ClearPendingPackageMetadata(string packageNameOrPath = null)
+        {
+            ClearPendingPackageBoothUrl(packageNameOrPath);
+            ClearPendingPackageCategory(packageNameOrPath);
+        }
+
+        internal static string NormalizePackageName(string packageNameOrPath)
+        {
+            if (string.IsNullOrWhiteSpace(packageNameOrPath))
+                return string.Empty;
+
+            string name = packageNameOrPath.Trim();
+            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
+                name = Path.GetFileName(name);
+
+            const string ext = ".unitypackage";
+            if (name.EndsWith(ext, System.StringComparison.OrdinalIgnoreCase))
+                name = name.Substring(0, name.Length - ext.Length);
+
+            return name;
+        }
+
+        internal static string NormalizeCustomFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+                return null;
+
+            string clean = folder.Trim().Replace("\\", "/").Trim('/');
+            const string assetsPrefix = "Assets/";
+            if (clean.StartsWith(assetsPrefix, System.StringComparison.OrdinalIgnoreCase))
+                clean = clean.Substring(assetsPrefix.Length).Trim('/');
+
+            if (
+                string.IsNullOrEmpty(clean)
+                || string.Equals(clean, "Assets", System.StringComparison.OrdinalIgnoreCase)
+            )
+                return null;
+
+            return clean;
+        }
+
+        internal static (string category, string customFolder) ResolveCategoryAndCustomFolder(
+            string rawCategory,
+            string rawCustomFolder
+        )
+        {
+            string cleanCustom = NormalizeCustomFolder(rawCustomFolder);
+            string cleanCategory = NormalizeCustomFolder(rawCategory);
+
+            if (string.IsNullOrEmpty(cleanCategory))
+            {
+                return string.IsNullOrEmpty(cleanCustom)
+                    ? (null, null)
+                    : ("Custom", cleanCustom);
+            }
+
+            foreach (var known in PackageSorterCategories.Categories)
+            {
+                if (string.Equals(cleanCategory, known, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return known == "Custom"
+                        ? ("Custom", cleanCustom)
+                        : (known, null);
+                }
+
+                if (
+                    known != "Custom"
+                    && string.Equals(
+                        cleanCategory,
+                        $"__{known}__",
+                        System.StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    return (known, null);
+                }
+            }
+
+            return ("Custom", !string.IsNullOrEmpty(cleanCustom) ? cleanCustom : cleanCategory);
+        }
+
+        private static void ClearPrefixedKeys(string prefix, string normalizedPackageName)
+        {
+            SessionState.EraseString(prefix + normalizedPackageName);
+            string lower = normalizedPackageName.ToLowerInvariant();
+            if (lower != normalizedPackageName)
+                SessionState.EraseString(prefix + lower);
+        }
+
+        private static bool TryConsumePrefixedKey(
+            string prefix,
+            string normalizedPackageName,
+            out string value
+        )
+        {
+            value = null;
+            bool foundAny = false;
+
+            string exactKey = prefix + normalizedPackageName;
+            string exactVal = SessionState.GetString(exactKey, null);
+            if (!string.IsNullOrEmpty(exactVal))
+            {
+                foundAny = true;
+                if (!string.IsNullOrWhiteSpace(exactVal))
+                    value = exactVal.Trim();
+                SessionState.EraseString(exactKey);
+            }
+
+            string lower = normalizedPackageName.ToLowerInvariant();
+            if (lower != normalizedPackageName)
+            {
+                string lowerKey = prefix + lower;
+                string lowerVal = SessionState.GetString(lowerKey, null);
+                if (!string.IsNullOrEmpty(lowerVal))
+                {
+                    foundAny = true;
+                    if (string.IsNullOrEmpty(value) && !string.IsNullOrWhiteSpace(lowerVal))
+                        value = lowerVal.Trim();
+                    SessionState.EraseString(lowerKey);
+                }
+            }
+
+            return foundAny;
+        }
+
+        private static bool IsPendingPackageMatch(string normalizedPackageName)
+        {
+            if (string.IsNullOrEmpty(normalizedPackageName))
+                return false;
+
+            string pendingPkg = SessionState.GetString(PendingPackageNameSessionKey, null);
+            return !string.IsNullOrEmpty(pendingPkg)
+                && string.Equals(
+                    NormalizePackageName(pendingPkg),
+                    normalizedPackageName,
+                    System.StringComparison.OrdinalIgnoreCase
+                );
+        }
+
+        private static void ErasePendingPackageNameIfNoGenericPending()
+        {
+            if (
+                string.IsNullOrWhiteSpace(SessionState.GetString(PendingBoothUrlSessionKey, null))
+                && string.IsNullOrWhiteSpace(SessionState.GetString(PendingCategorySessionKey, null))
+                && string.IsNullOrWhiteSpace(
+                    SessionState.GetString(PendingCustomFolderSessionKey, null)
+                )
+            )
+            {
+                SessionState.EraseString(PendingPackageNameSessionKey);
+            }
+        }
+
+        internal static string ConsumePendingBoothUrl(string packageName)
+        {
+            string normalized = NormalizePackageName(packageName);
+            string resolved = null;
+
+            if (
+                !string.IsNullOrEmpty(normalized)
+                && TryConsumePrefixedKey(
+                    PackageBoothUrlSessionKeyPrefix,
+                    normalized,
+                    out string scopedVal
+                )
+            )
+            {
+                resolved = scopedVal;
+            }
+
+            string pendingUrl = SessionState.GetString(PendingBoothUrlSessionKey, null);
+            string pendingPkg = SessionState.GetString(PendingPackageNameSessionKey, null);
+
+            if (!string.IsNullOrEmpty(pendingPkg))
+            {
+                if (IsPendingPackageMatch(normalized))
+                {
+                    if (string.IsNullOrEmpty(resolved) && !string.IsNullOrWhiteSpace(pendingUrl))
+                        resolved = pendingUrl.Trim();
+                    SessionState.EraseString(PendingBoothUrlSessionKey);
+                    ErasePendingPackageNameIfNoGenericPending();
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(pendingUrl))
+            {
+                if (string.IsNullOrEmpty(resolved))
+                {
+                    resolved = pendingUrl.Trim();
+                    SessionState.EraseString(PendingBoothUrlSessionKey);
+                }
+            }
+
+            return resolved;
+        }
+
+        internal static (string category, string customFolder) ConsumePendingCategory(
+            string packageName
+        )
+        {
+            string normalized = NormalizePackageName(packageName);
+            string rawCategory = null;
+            string rawCustomFolder = null;
+            bool consumedScopedKey = false;
+
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                if (
+                    TryConsumePrefixedKey(
+                        PackageCategorySessionKeyPrefix,
+                        normalized,
+                        out string catVal
+                    )
+                )
+                {
+                    rawCategory = catVal;
+                    consumedScopedKey = true;
+                }
+
+                if (
+                    TryConsumePrefixedKey(
+                        PackageCustomFolderSessionKeyPrefix,
+                        normalized,
+                        out string customVal
+                    )
+                )
+                {
+                    rawCustomFolder = customVal;
+                    consumedScopedKey = true;
+                }
+            }
+
+            string pendingCat = SessionState.GetString(PendingCategorySessionKey, null);
+            string pendingCustom = SessionState.GetString(PendingCustomFolderSessionKey, null);
+            string pendingPkg = SessionState.GetString(PendingPackageNameSessionKey, null);
+
+            if (!string.IsNullOrEmpty(pendingPkg))
+            {
+                if (IsPendingPackageMatch(normalized))
+                {
+                    if (string.IsNullOrEmpty(rawCategory) && !string.IsNullOrWhiteSpace(pendingCat))
+                        rawCategory = pendingCat.Trim();
+                    if (
+                        string.IsNullOrEmpty(rawCustomFolder)
+                        && !string.IsNullOrWhiteSpace(pendingCustom)
+                    )
+                        rawCustomFolder = pendingCustom.Trim();
+
+                    SessionState.EraseString(PendingCategorySessionKey);
+                    SessionState.EraseString(PendingCustomFolderSessionKey);
+                    ErasePendingPackageNameIfNoGenericPending();
+                }
+            }
+            else if (
+                !consumedScopedKey
+                && (
+                    !string.IsNullOrWhiteSpace(pendingCat)
+                    || !string.IsNullOrWhiteSpace(pendingCustom)
+                )
+            )
+            {
+                if (!string.IsNullOrWhiteSpace(pendingCat))
+                    rawCategory = pendingCat.Trim();
+                if (!string.IsNullOrWhiteSpace(pendingCustom))
+                    rawCustomFolder = pendingCustom.Trim();
+
+                SessionState.EraseString(PendingCategorySessionKey);
+                SessionState.EraseString(PendingCustomFolderSessionKey);
+            }
+
+            return ResolveCategoryAndCustomFolder(rawCategory, rawCustomFolder);
+        }
+
+        private static void OnPackageImportCancelled(string packageName)
+        {
+            isImportingPackage = false;
+            accumulatedAssets.Clear();
+            if (!isBatchActive)
+            {
+                ConsumePendingBoothUrl(packageName);
+                ConsumePendingCategory(packageName);
+            }
+        }
+
+        private static void OnPackageImportFailed(string packageName, string errorMessage)
+        {
+            isImportingPackage = false;
+            accumulatedAssets.Clear();
+            if (!isBatchActive)
+            {
+                ConsumePendingBoothUrl(packageName);
+                ConsumePendingCategory(packageName);
+            }
         }
 
         private static void OnPackageImportStarted(string packageName)
@@ -95,6 +552,9 @@ namespace raspichu.vrc_tools.editor
                 return;
             }
 
+            string pendingBoothUrl = ConsumePendingBoothUrl(packageName);
+            var (pendingCategory, pendingCustomFolder) = ConsumePendingCategory(packageName);
+
             if (!PackageSorterToggle.IsEnabled())
             {
                 accumulatedAssets.Clear();
@@ -122,7 +582,15 @@ namespace raspichu.vrc_tools.editor
                 return;
             }
 
-            importQueue.Enqueue((packageName, items));
+            importQueue.Enqueue(
+                (
+                    packageName,
+                    items,
+                    pendingBoothUrl ?? "",
+                    pendingCategory ?? "",
+                    pendingCustomFolder ?? ""
+                )
+            );
 
             if (!EditorWindow.HasOpenInstances<PackageSorterWindow>())
                 ShowNextInQueue();
@@ -201,7 +669,13 @@ namespace raspichu.vrc_tools.editor
 
             var window = EditorWindow.GetWindow<PackageSorterWindow>();
             window.titleContent = new GUIContent("Package Sorter");
-            window.SetPackage(data.name, validItems);
+            window.SetPackage(
+                data.name,
+                validItems,
+                data.boothUrl,
+                data.category,
+                data.customFolder
+            );
             window.Show();
         }
 
@@ -259,9 +733,15 @@ namespace raspichu.vrc_tools.editor
 
         public static void PerformSort(string[] items, string categoryFolder)
         {
-            string destRoot = $"Assets/{categoryFolder}";
-            if (!AssetDatabase.IsValidFolder(destRoot))
-                AssetDatabase.CreateFolder("Assets", categoryFolder);
+            string cleanFolder = NormalizeCustomFolder(categoryFolder);
+            if (string.IsNullOrEmpty(cleanFolder))
+            {
+                Debug.LogWarning("[PackageSorter] Skipping sort — destination folder is empty.");
+                return;
+            }
+
+            string destRoot = $"Assets/{cleanFolder}";
+            EnsureFolderExists(destRoot);
 
             var movedPaths = new List<string>();
             foreach (var item in items)
@@ -372,6 +852,8 @@ namespace raspichu.vrc_tools.editor
         private string[] rootItems;
         private string selectedCategory;
         private string customFolderInput;
+        private bool hasCategoryOverride;
+        private bool hasCustomFolderOverride;
         private string boothUrl = "";
         private Vector2 scrollPos;
 
@@ -387,8 +869,10 @@ namespace raspichu.vrc_tools.editor
 
         private void OnDestroy()
         {
-            PackageSorterToggle.SetLastSelectedCategory(selectedCategory);
-            PackageSorterToggle.SetCustomFolder(customFolderInput);
+            if (!hasCategoryOverride)
+                PackageSorterToggle.SetLastSelectedCategory(selectedCategory);
+            if (!hasCustomFolderOverride)
+                PackageSorterToggle.SetCustomFolder(customFolderInput);
         }
 
         private void EnsureStyles()
@@ -403,9 +887,63 @@ namespace raspichu.vrc_tools.editor
 
         public void SetPackage(string name, string[] items)
         {
-            packageName = Path.GetFileNameWithoutExtension(name);
+            SetPackage(name, items, null, null, null);
+        }
+
+        public void SetPackage(string name, string[] items, string initialBoothUrl)
+        {
+            SetPackage(name, items, initialBoothUrl, null, null);
+        }
+
+        public void SetPackage(
+            string name,
+            string[] items,
+            string initialBoothUrl,
+            string initialCategory,
+            string initialCustomFolder = null
+        )
+        {
+            packageName = AutoPackageSorter.NormalizePackageName(name);
             rootItems = items;
-            boothUrl = ""; // each package needs its own URL, not the previous one's
+            boothUrl = initialBoothUrl != null
+                ? initialBoothUrl.Trim()
+                : (AutoPackageSorter.ConsumePendingBoothUrl(name) ?? "");
+
+            string rawCategory = initialCategory;
+            string rawCustomFolder = initialCustomFolder;
+            if (initialCategory == null && initialCustomFolder == null)
+                (rawCategory, rawCustomFolder) = AutoPackageSorter.ConsumePendingCategory(name);
+
+            var (resolvedCategory, resolvedCustomFolder) =
+                AutoPackageSorter.ResolveCategoryAndCustomFolder(rawCategory, rawCustomFolder);
+
+            if (!string.IsNullOrEmpty(resolvedCategory))
+            {
+                selectedCategory = resolvedCategory;
+                hasCategoryOverride = true;
+
+                if (resolvedCategory == "Custom" && !string.IsNullOrEmpty(resolvedCustomFolder))
+                {
+                    customFolderInput = resolvedCustomFolder;
+                    hasCustomFolderOverride = true;
+                }
+                else
+                {
+                    if (hasCustomFolderOverride || string.IsNullOrEmpty(customFolderInput))
+                        customFolderInput = PackageSorterToggle.GetCustomFolder();
+                    hasCustomFolderOverride = false;
+                }
+            }
+            else
+            {
+                if (hasCategoryOverride || string.IsNullOrEmpty(selectedCategory))
+                    selectedCategory = PackageSorterToggle.GetLastSelectedCategory();
+                hasCategoryOverride = false;
+
+                if (hasCustomFolderOverride || string.IsNullOrEmpty(customFolderInput))
+                    customFolderInput = PackageSorterToggle.GetCustomFolder();
+                hasCustomFolderOverride = false;
+            }
         }
 
         void OnGUI()
@@ -430,11 +968,17 @@ namespace raspichu.vrc_tools.editor
             if (newIndex != selectedIndex)
             {
                 selectedCategory = categories[newIndex];
+                hasCategoryOverride = false;
                 PackageSorterToggle.SetLastSelectedCategory(selectedCategory);
             }
 
             if (selectedCategory == "Custom")
+            {
+                EditorGUI.BeginChangeCheck();
                 customFolderInput = EditorGUILayout.TextField("Custom Folder", customFolderInput);
+                if (EditorGUI.EndChangeCheck())
+                    hasCustomFolderOverride = false;
+            }
 
             EditorGUILayout.Space();
 
@@ -444,8 +988,7 @@ namespace raspichu.vrc_tools.editor
                 EditorGUILayout.Space();
             }
 
-            string categoryFolder =
-                selectedCategory == "Custom" ? customFolderInput : $"__{selectedCategory}__";
+            string categoryFolder = GetTargetCategoryFolder();
 
             EditorGUILayout.LabelField("Items to move:", headerStyle);
             scrollPos = EditorGUILayout.BeginScrollView(scrollPos, GUILayout.Height(150));
@@ -469,13 +1012,23 @@ namespace raspichu.vrc_tools.editor
             EditorGUILayout.EndHorizontal();
         }
 
+        private string GetTargetCategoryFolder()
+        {
+            if (selectedCategory == "Custom")
+            {
+                return AutoPackageSorter.NormalizeCustomFolder(customFolderInput)
+                    ?? PackageSorterToggle.GetCustomFolder();
+            }
+
+            return $"__{selectedCategory}__";
+        }
+
         void SortImportedAssets()
         {
             if (rootItems == null || rootItems.Length == 0)
                 return;
 
-            string categoryFolder =
-                selectedCategory == "Custom" ? customFolderInput : $"__{selectedCategory}__";
+            string categoryFolder = GetTargetCategoryFolder();
             AutoPackageSorter.PerformSort(rootItems, categoryFolder);
             BoothFolderIconsBridge.RunOnImportedItems(rootItems, categoryFolder, boothUrl);
             CloseAndContinue();
