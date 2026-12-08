@@ -1410,7 +1410,7 @@ MonoBehaviour:
     isPrefix: 0
     syncType: 1
     localOnly: 0
-    bitWidth: 0
+    bitWidth: 2
     representation: 0
     useCustomLerpDuration: 0
     customLerpDuration: 0
@@ -1424,7 +1424,7 @@ MonoBehaviour:
     isPrefix: 0
     syncType: 1
     localOnly: 0
-    bitWidth: 0
+    bitWidth: 2
     representation: 0
     useCustomLerpDuration: 0
     customLerpDuration: 0
