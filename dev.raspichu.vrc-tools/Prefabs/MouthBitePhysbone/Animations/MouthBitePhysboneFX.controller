@@ -40,7 +40,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: 7400000, guid: 2b4ee5d458c65ef4fac1de37e994ea99, type: 2}
@@ -48,7 +48,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: 7400000, guid: 7a2b907d0e9f504449a2768d9956e4bb, type: 2}
@@ -56,7 +56,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   m_BlendParameter: HandColliderL
   m_BlendParameterY: Blend
@@ -79,7 +79,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: -6407001244880424150}
@@ -87,9 +87,9 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
-  m_BlendParameter: Dummy
+  m_BlendParameter: DummyHandCollider
   m_BlendParameterY: Blend
   m_MinThreshold: 0
   m_MaxThreshold: 1
@@ -110,7 +110,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: 7400000, guid: 7fa7337299048e64eb2255e042505157, type: 2}
@@ -118,7 +118,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   - serializedVersion: 2
     m_Motion: {fileID: 7400000, guid: 5b4c554d1058bd2428a10631adc3aa16, type: 2}
@@ -126,7 +126,7 @@ BlendTree:
     m_Position: {x: 0, y: 0}
     m_TimeScale: 1
     m_CycleOffset: 0
-    m_DirectBlendParameter: Dummy
+    m_DirectBlendParameter: DummyHandCollider
     m_Mirror: 0
   m_BlendParameter: HandColliderR
   m_BlendParameterY: Blend
@@ -166,7 +166,7 @@ AnimatorController:
   m_Name: MouthBitePhysboneFX
   serializedVersion: 5
   m_AnimatorParameters:
-  - m_Name: Dummy
+  - m_Name: DummyHandCollider
     m_Type: 1
     m_DefaultFloat: 1
     m_DefaultInt: 0
