@@ -37,8 +37,8 @@ Avatars that don't have blueprint attached will give an error.
 1. Open the window navigating to `Window -> Pichu -> Bulk Upload`
 2. Press `Upload All (X)`
 
-A small "always-on-top" window shows real-time upload.
-If you prefer not to use the popup, you can disable it here:
+Optionally, a small "always-on-top" window can show real-time upload progress (disabled by default).
+If you prefer to use the popup, you can enable it here:
 * Navigate to `Tools -> Pichu -> Options -> Bulk Upload Popup`
 
 ### Enforce Blendshape

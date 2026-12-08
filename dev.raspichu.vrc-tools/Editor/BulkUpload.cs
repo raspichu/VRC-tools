@@ -68,7 +68,7 @@ namespace raspichu.vrc_tools.editor
         // across every Unity project) so this doesn't leak into other projects.
         private static bool ShowUploadPopup
         {
-            get => EditorUserSettings.GetConfigValue(ShowPopupKey) != "0";
+            get => EditorUserSettings.GetConfigValue(ShowPopupKey) == "1";
             set => EditorUserSettings.SetConfigValue(ShowPopupKey, value ? "1" : "0");
         }
 
